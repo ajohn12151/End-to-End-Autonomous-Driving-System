@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Claude Code
+.claude/
+
+# Simulator binary
+simulator-windows-64/
+
+# Datasets / training data (too large for GitHub)
+german-traffic-signs/
+track/
+finding-lanes/*.mp4
+finding-lanes/*.jpg
+finding-lanes/*.png
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

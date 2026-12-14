@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steering from pixels: a CNN that drives, live in your browser</title>
+<meta name="description" content="An NVIDIA PilotNet-style CNN predicts steering angle from a single camera frame, running live in your browser with TensorFlow.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --asphalt:#24272c; --concrete:#33373e; --edge:#454a52;
+    --white:#f1f1ec; --muted:#aeb4bd; --yellow:#ffc93c; --cyan:#5ad3ea;
+    --cond:"Barlow Semi Condensed","Arial Narrow",sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html { background:var(--asphalt); }
+  body { margin:0; color:var(--white); font:400 16px/1.55 Barlow,system-ui,sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:clamp(20px,4vw,44px) clamp(14px,3vw,28px) 40px; }
+
+  header { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
+  h1 { font:700 clamp(30px,5vw,46px)/1 var(--cond); margin:0; letter-spacing:-.005em; }
+  .lede { margin:10px 0 0; color:var(--muted); max-width:62ch; }
+  a { color:var(--white); text-underline-offset:3px; }
+  .gh { font:600 15px var(--cond); white-space:nowrap; }
+
+  .stage { position:relative; border-radius:6px; overflow:hidden; background:#000; border:1px solid var(--edge); }
+  #view { width:100%; aspect-ratio:2/1; display:block; }
+  .readout { position:absolute; bottom:12px; padding:6px 12px 8px; border-radius:4px; background:rgba(20,22,26,.78); backdrop-filter:blur(4px); }
+  .readout.model { left:12px; } .readout.human { right:12px; text-align:right; }
+  .readout span { display:block; font:500 14px var(--cond); color:var(--muted); }
+  .readout b { font:700 clamp(26px,4.6vw,42px)/1 var(--cond); font-variant-numeric:tabular-nums; }
+  @media (max-width:560px) {
+    .readout { bottom:6px; padding:3px 8px 5px; } .readout.model { left:6px; } .readout.human { right:6px; }
+    .readout span { font-size:12px; } .readout b { font-size:22px; }
+  }
+  .model b { color:var(--cyan); } .human b { color:var(--yellow); }
+
+  .controls { display:flex; gap:10px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  button, .upload { font:600 16px var(--cond); color:var(--asphalt); background:var(--white); border:0; border-radius:4px; padding:9px 18px; cursor:pointer; min-height:42px; }
+  .upload { color:var(--white); background:transparent; border:1.5px solid var(--edge); display:inline-flex; align-items:center; }
+  button:hover { background:#fff; } .upload:hover { border-color:var(--muted); }
+  button:focus-visible, .upload:focus-within, input:focus-visible, a:focus-visible { outline:3px solid var(--yellow); outline-offset:2px; }
+  #scrub { flex:1; min-width:160px; accent-color:var(--yellow); height:42px; }
+  input[type=file] { position:absolute; opacity:0; width:1px; height:1px; }
+  #status { margin:10px 0 0; color:var(--muted); font-size:15px; min-height:1.55em; }
+  .key { display:inline-block; width:22px; height:0; border-top:4px solid var(--cyan); vertical-align:middle; margin:0 4px 0 0; }
+  .key.h { border-top:4px dashed var(--yellow); }
+
+  .below { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:16px; margin-top:26px; }
+  @media (max-width:760px) { .below { grid-template-columns:1fr; } }
+  .panel { background:var(--concrete); border-radius:6px; padding:14px 16px 16px; }
+  h2 { font:600 19px/1.2 var(--cond); margin:0 0 10px; }
+  #chart, #seen { width:100%; display:block; border-radius:3px; background:#1d2024; }
+  #seen { image-rendering:pixelated; aspect-ratio:200/66; }
+  .note { font-size:14.5px; color:var(--muted); margin:10px 0 0; }
+
+  footer { margin-top:26px; color:var(--muted); font-size:14.5px; max-width:75ch; }
+  footer p { margin:4px 0; }
+  #stats { color:var(--white); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Steering from pixels</h1>
+      <p class="lede">A convolutional network (NVIDIA's PilotNet design) learned to steer by watching a human drive a simulator. It's running in your browser right now. It sees one camera frame at a time and outputs a steering angle.</p>
+    </div>
+    <a class="gh" href="https://github.com/ajohn12151/End-to-End-Autonomous-Driving-System">Code on GitHub</a>
+  </header>
+
+  <section class="stage" aria-label="Road camera with steering paths">
+    <canvas id="view" width="640" height="320" role="img" aria-label="Camera frame with the model's predicted path and the human driver's path drawn on the road"></canvas>
+    <div class="readout model"><span>Model</span><b id="pv">–</b></div>
+    <div class="readout human"><span>Human driver</span><b id="hv">–</b></div>
+  </section>
+
+  <div class="controls">
+    <button id="play" type="button">Play</button>
+    <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Frame in the recorded drive">
+    <label class="upload">Try your own image<input id="file" type="file" accept="image/*"></label>
+  </div>
+  <p id="status" role="status">Loading the model…</p>
+  <p class="note"><span class="key"></span>model's predicted path &nbsp; <span class="key h"></span>what the human actually did. Open-loop replay of a held-out lap: the model's output doesn't move the car.</p>
+
+  <div class="below">
+    <section class="panel">
+      <h2>Steering over the last 10 seconds</h2>
+      <canvas id="chart" width="640" height="220" role="img" aria-label="Line chart of model and human steering angle over time"></canvas>
+      <p class="note">The human drove with a keyboard, so their line jumps in steps. The model's line is the smooth one.</p>
+    </section>
+    <section class="panel">
+      <h2>What the network sees</h2>
+      <canvas id="seen" width="200" height="66" role="img" aria-label="Preprocessed 200 by 66 model input"></canvas>
+      <p class="note">The sky and hood are cropped away. The frame is converted to YUV color, lightly blurred and shrunk to 200×66, exactly as in training.</p>
+    </section>
+  </div>
+
+  <footer>
+    <p id="stats"></p>
+    <p>Frames come from Udacity's public self-driving-car simulator dataset, from a stretch the model never trained on. The model has 5 convolutional and 4 dense layers (252k parameters) and was trained with <code>train.py</code>.</p>
+  </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
